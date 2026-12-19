@@ -1,22 +1,30 @@
-# Arrenda — Gestión de Contratos de Arriendo
+# Arrenda — API de Gestión de Contratos de Arriendo
 
-Sistema completo para la gestión de contratos de arrendamiento. Incluye un **backend REST API** construido con FastAPI + MySQL y un **frontend web** construido con React 18 + Vite. Soporta dos roles de usuario (arrendador y arrendatario) con autenticación JWT, gestión de cuentas y exportación de recibos en PDF/PNG.
+API REST para la gestión de contratos de arrendamiento. Construida con **FastAPI + MySQL**, autenticación JWT y dos roles de usuario (`ARRENDADOR` y `ARRENDATARIO`). Permite administrar cuentas, contratos y exportar recibos en PDF/PNG.
+
+El cliente web vive en un repositorio aparte: [jhoncarlosam-dev/arrenda-web](https://github.com/jhoncarlosam-dev/arrenda-web).
 
 ---
 
-## Estructura del Monorepo
+## Estructura del repositorio
+
+Este repo contiene **solo el backend**. El código de la API está en la raíz (no hay un monorepo `arrenda-backend` / `arrenda-frontend`).
 
 ```
-arrenda-v2/
-├── arrenda-backend/   # API REST — FastAPI + SQLAlchemy + MySQL
-└── arrenda-frontend/  # Aplicación web — React 18 + Vite + TailwindCSS
+arrenda/
+├── app/                  # Aplicación FastAPI
+├── migrations/           # Migraciones Alembic
+├── tests/                # Suite de pruebas (Pytest)
+├── docker-compose.yml    # API + MySQL
+├── Dockerfile
+├── init_db.py            # Aplica migraciones
+├── alembic.ini
+└── requirements.txt
 ```
 
 ---
 
 ## Stack Tecnológico
-
-### Backend
 
 | Capa | Tecnología |
 |---|---|
@@ -28,23 +36,10 @@ arrenda-v2/
 | Autenticación | JWT (python-jose) |
 | Hashing | Passlib / bcrypt |
 | Validación | Pydantic 2.0+ |
-| Rate limiting | SlowAPI |
+| Rate limiting | SlowAPI (60 req/min por IP) |
 | Exportación PDF | ReportLab |
 | Exportación PNG | Pillow |
-| Testing | Pytest + HTTPx |
-
-### Frontend
-
-| Capa | Tecnología |
-|---|---|
-| Framework | React 18 |
-| Bundler | Vite 5 |
-| Routing | React Router v6 |
-| Formularios | React Hook Form |
-| HTTP | Axios |
-| Estilos | TailwindCSS 3 |
-| Notificaciones | react-hot-toast |
-| Estado global | Context API |
+| Testing | Pytest + HTTPX |
 
 ---
 
@@ -69,18 +64,59 @@ arrenda-v2/
 ### Prerrequisitos
 
 - Python 3.11+
-- Node.js 18+
 - MySQL Server 8.0 (local o en contenedor Docker)
+- (Opcional) Docker y Docker Compose
 
 ---
 
-### Backend
+### Variables de entorno
 
-#### 1. Entorno virtual e instalación
+No hay `.env.example` versionado: tanto `.env` como `.env.example` están en `.gitignore`. Crea un archivo `.env` en la **raíz del repo** con al menos estas variables.
+
+**Obligatorias** (sin valor por defecto; la app no arranca si faltan):
+
+```env
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=<tu_contraseña>
+DB_NAME=arrenda_db
+
+SECRET_KEY=<clave-secreta-larga-y-aleatoria>
+```
+
+**Opcionales** (tienen default en `app/core/config.py`):
+
+```env
+ALGORITHM=HS256
+ACCESS_TOKEN_EXPIRE_MINUTES=30
+
+ENV=development
+VERSION=1.0.0
+API_V1_STR=/api/v1
+
+# JSON: pydantic-settings espera una lista. Por defecto:
+# ["http://localhost:3000", "http://localhost:5173"]
+CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]
+```
+
+| Variable | Descripción |
+|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Conexión MySQL |
+| `SECRET_KEY` | Firma de tokens JWT (acceso, reset de contraseña y verificación de email) |
+| `ALGORITHM` | Algoritmo JWT. Default: `HS256` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Vida del token de acceso. Default: `30` |
+| `ENV` | `development` (default) habilita Swagger/ReDoc/OpenAPI. `production` los desactiva |
+| `CORS_ORIGINS` | Orígenes permitidos por CORS. Default: Vite (`:5173`) y CRA (`:3000`) |
+| `VERSION`, `API_V1_STR` | Metadatos de la API |
+
+Crea manualmente la base de datos `arrenda_db` en MySQL si no usas Docker Compose (Compose la crea con `MYSQL_DATABASE`).
+
+---
+
+### Desarrollo local (Python)
 
 ```bash
-cd arrenda-backend
-
 python -m venv venv
 
 # Windows
@@ -91,100 +127,51 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-#### 2. Variables de entorno
-
-```bash
-cp .env.example .env
-```
-
-Edita `.env` con tus credenciales:
-
-```env
-DB_HOST=localhost
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=<tu_contraseña>
-DB_NAME=arrenda_db
-
-SECRET_KEY=<clave-secreta-larga-y-aleatoria>
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-
-VERSION=1.0.0
-API_V1_STR=/api/v1
-```
-
-> Crea manualmente la base de datos `arrenda_db` en MySQL antes de continuar.
-
-#### 3. Inicializar la base de datos
+Crea el `.env` (sección anterior), luego:
 
 ```bash
 python init_db.py
-```
+# equivalente: alembic upgrade head
 
-#### 4. Levantar el servidor
-
-```bash
 uvicorn app.main:app --reload
 # API disponible en http://localhost:8000
 ```
 
 ---
 
-### Frontend
+### Docker (API + MySQL)
 
-#### 1. Instalar dependencias
-
-```bash
-cd arrenda-frontend
-npm install
-```
-
-#### 2. Variables de entorno
+Compose espera un `.env` en la raíz: el servicio `db` interpola `DB_PASSWORD` y `DB_NAME`, y el servicio `api` carga el archivo con `env_file`. Dentro del contenedor de la API, `DB_HOST` se fuerza a `db`.
 
 ```bash
-cp .env.example .env
-```
-
-```env
-VITE_API_BASE_URL=http://localhost:8000/api/v1
-```
-
-#### 3. Levantar el servidor de desarrollo
-
-```bash
-npm run dev
-# Aplicación disponible en http://localhost:5173
-```
-
-#### 4. Build de producción
-
-```bash
-npm run build
-```
-
----
-
-### Docker (Backend + MySQL)
-
-Levanta la API y MySQL con un solo comando:
-
-```bash
-cd arrenda-backend
 docker-compose up --build
 ```
 
 - API: `http://localhost:8000`
 - MySQL: `localhost:3306`
 
-La API espera a que MySQL esté saludable antes de arrancar.
+La API espera a que MySQL esté saludable antes de arrancar. Las migraciones **no** se ejecutan solas; en el primer arranque:
+
+```bash
+docker-compose exec api python init_db.py
+```
+
+---
+
+## Frontend
+
+Este repositorio no incluye la aplicación web. El frontend (React 18 + Vite) está en:
+
+**https://github.com/jhoncarlosam-dev/arrenda-web**
+
+En desarrollo local, ese cliente suele apuntar a `http://localhost:8000/api/v1` (`VITE_API_BASE_URL`) y envía el JWT en cada petición autenticada. Si el front corre en un origen distinto a `http://localhost:5173` o `http://localhost:3000`, actualiza `CORS_ORIGINS`.
 
 ---
 
 ## Estructura del Backend
 
 ```
-arrenda-backend/
+.
 ├── app/
 │   ├── api/                    # Rutas HTTP
 │   │   ├── auth.py             # Login
@@ -222,44 +209,11 @@ arrenda-backend/
 │   └── main.py                 # Inicialización de la app FastAPI
 ├── migrations/                 # Migraciones Alembic
 ├── tests/                      # Suite de pruebas
-├── .env.example
 ├── alembic.ini
 ├── docker-compose.yml
 ├── Dockerfile
 ├── init_db.py
 └── requirements.txt
-```
-
-## Estructura del Frontend
-
-```
-arrenda-frontend/
-├── src/
-│   ├── api/
-│   │   ├── axios.js            # Instancia Axios con interceptores JWT
-│   │   ├── authApi.js          # login, register
-│   │   ├── usersApi.js         # perfil, contraseña, verificación de email
-│   │   ├── contractsApi.js     # CRUD de contratos
-│   │   └── receiptsApi.js      # Exportación PDF/PNG (descarga automática)
-│   ├── auth/
-│   │   └── AuthContext.jsx     # Contexto JWT: login/logout/roles
-│   ├── components/
-│   │   ├── layout/             # Navbar, Sidebar, Layout
-│   │   ├── ui/                 # Button, Input, Modal, Pagination, Badge...
-│   │   └── contracts/          # ContractCard, ContractForm
-│   ├── pages/
-│   │   ├── auth/               # Login, Register, ForgotPassword, ResetPassword, VerifyEmail
-│   │   ├── contracts/          # ContractsPage, ContractDetailPage
-│   │   ├── profile/            # ProfilePage
-│   │   └── DashboardPage.jsx
-│   ├── routes/                 # PrivateRoute, AppRoutes
-│   ├── utils/                  # formatters.js, validators.js
-│   └── main.jsx                # Entry point
-├── public/
-├── .env.example
-├── package.json
-├── tailwind.config.js
-└── vite.config.js
 ```
 
 ---
@@ -288,6 +242,8 @@ Todos los endpoints tienen el prefijo `/api/v1`.
 | `POST` | `/users/password-reset/request` | Solicitar restablecimiento de contraseña | Público |
 | `POST` | `/users/password-reset/confirm` | Confirmar nueva contraseña con token | Público |
 
+> El envío de correo es un stub: los tokens de reset y de verificación se escriben en los logs (`app/services/user_service.py`), no se mandan por SMTP.
+
 ### Contratos
 
 | Método | Ruta | Descripción | Acceso |
@@ -306,6 +262,8 @@ Todos los endpoints tienen el prefijo `/api/v1`.
 | `GET` | `/receipts/{id}/export/png` | Exportar recibo como PNG | ARRENDATARIO |
 
 **Paginación:** `?skip=0&limit=20` (máximo 100 por página)
+
+**Errores:** JSON con forma `{ "success": false, "message": "...", "data": ... }`.
 
 ---
 
@@ -353,9 +311,10 @@ Tokens de propósito especial (reset de contraseña: 1h, verificación de email:
 
 ## Documentación Interactiva
 
-Con el backend corriendo:
+Con el backend corriendo y `ENV` distinto de `production`:
 
 - Swagger UI: [http://localhost:8000/docs](http://localhost:8000/docs)
+- ReDoc: [http://localhost:8000/redoc](http://localhost:8000/redoc)
 - OpenAPI JSON: [http://localhost:8000/api/v1/openapi.json](http://localhost:8000/api/v1/openapi.json)
 
 ---
@@ -363,6 +322,7 @@ Con el backend corriendo:
 ## Pruebas
 
 ```bash
-cd arrenda-backend
 pytest
 ```
+
+Los tests usan SQLite (`test.db`) con un override de sesión definido en `tests/conftest.py`. No necesitas MySQL para la suite.
